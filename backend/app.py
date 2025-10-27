@@ -1,40 +1,43 @@
 from flask import Flask, request, jsonify
-from db import init_db, insert_date, get_connection
-from flask import Flask, request, jsonify
-import mysql.connector, os
+from pymongo import MongoClient
+from datetime import datetime
+import os
 
 app = Flask(__name__)
 
-db_config = {
-    'host': os.getenv('DB_HOST', 'localhost'),
-    'user': os.getenv('DB_USER', 'root'),
-    'password': os.getenv('DB_PASSWORD', 'root'),
-    'database': os.getenv('DB_NAME', 'appdb')
-}
+# Connect to MongoDB (container name 'mongodb')
+MONGO_URI = os.getenv("MONGO_URI", "mongodb://mongodb:27017/")
+client = MongoClient(MONGO_URI)
+db = client["date_records_db"]
+collection = db["dates"]
 
-@app.route('/save', methods=['GET', 'POST'])
+@app.route("/save", methods=["POST"])
 def save_data():
-    if request.method == 'GET':
-        return "Use POST method to save data.", 200
+    try:
+        data = request.get_json()
+        date_value = data.get("date")
 
-    data = request.get_json()
-    date_value = data.get('date')
-    if not date_value:
-        return jsonify({'error': 'Date is required'}), 400
+        if not date_value:
+            return jsonify({"error": "Missing 'date' field"}), 400
 
-    insert_date(date_value)
-    return jsonify({'status': 'success', 'date': date_value})
+        collection.insert_one({
+            "date": date_value,
+            "timestamp": datetime.utcnow()
+        })
+        return jsonify({"message": "Date saved successfully!"}), 201
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
-@app.route('/list', methods=['GET'])
+
+@app.route("/list", methods=["GET"])
 def list_dates():
-    conn = get_connection()
-    cursor = conn.cursor(dictionary=True)
-    cursor.execute("SELECT * FROM dates ORDER BY id DESC")
-    data = cursor.fetchall()
-    cursor.close()
-    conn.close()
-    return jsonify(data)
+    try:
+        records = list(collection.find({}, {"_id": 0}))
+        return jsonify(records)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
 
